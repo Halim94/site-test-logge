@@ -32,8 +32,10 @@ const FORM = "__form"; // old test-level form photos (kept for compatibility)
 const FORM_SHOT = "Site test form"; // form pages are now stored inside each tag with this shot name
 const isFormP = (p) => p.tagId === FORM || p.shot === FORM_SHOT;
 
+const ZCV_SHOTS = ["Tamper – photo 1", "Tamper – photo 2", "Flow – photo 1", "Flow – photo 2", "Main – photo 1", "Main – photo 2"];
 function shotsFor(system) {
   const sys = String(system || "").toLowerCase();
+  if (/zone control|zcv/.test(sys)) return ZCV_SHOTS.slice(); // always: 2 photos for each of Tamper / Flow / Main
   for (const line of String(S.checklists || "").split(/\n/)) {
     const [k, v] = line.split("=");
     if (!v) continue;
@@ -977,6 +979,9 @@ async function purgeOld() {
     S = { ...DEFAULTS, ...((await kvGet("settings")) || {}) };
     TESTS = await dbAllTests();
     TESTS.forEach((t) => { t.tags ||= []; t.photos ||= []; });
+    for (const t of TESTS) { // existing ZCV tests switch to the 2-photos-per-check list (photos already taken stay)
+      if (/zone control|zcv/i.test(t.system || "") && (t.shots || []).join(";") !== ZCV_SHOTS.join(";")) { t.shots = ZCV_SHOTS.slice(); try { await dbPutTest(t); } catch (e) {} }
+    }
     await purgeOld();
     navigator.storage?.persist?.();
   } catch (e) {
