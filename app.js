@@ -32,7 +32,7 @@ const FORM = "__form"; // old test-level form photos (kept for compatibility)
 const FORM_SHOT = "Site test form"; // form pages are now stored inside each tag with this shot name
 const isFormP = (p) => p.tagId === FORM || p.shot === FORM_SHOT;
 
-const ZCV_SHOTS = ["Tamper – photo 1", "Tamper – photo 2", "Flow – photo 1", "Flow – photo 2", "Main – photo 1", "Main – photo 2"];
+const ZCV_SHOTS = ["Overview", "Pressure gauge reading", "Tamper – photo 1", "Tamper – photo 2", "Flow – photo 1", "Flow – photo 2", "Main – photo 1", "Main – photo 2"];
 function shotsFor(system) {
   const sys = String(system || "").toLowerCase();
   if (/zone control|zcv/.test(sys)) return ZCV_SHOTS.slice(); // always: 2 photos for each of Tamper / Flow / Main
