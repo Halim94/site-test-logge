@@ -65,6 +65,7 @@
   .test .t1, .cell .t1 { font-weight: 400; font-size: 17px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .test .t2, .cell .t2 { color: var(--muted); font-size: 13px; margin-top: 2px; }
   .row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .cell .chip, .test .chip { flex: 0 1 auto; max-width: 44%; white-space: normal; text-align: center; line-height: 1.25; }
   .chip { display: inline-block; padding: 2px 8px; border-radius: 6px; font-size: 13px; font-weight: 600; white-space: nowrap; }
   .Pass { background: var(--pass-bg); color: var(--pass); } .Fail { background: var(--fail-bg); color: var(--fail); }
   .Partial { background: var(--cmt-bg); color: var(--cmt); } .Pending { background: var(--pend-bg); color: var(--muted); }
@@ -169,7 +170,7 @@
 <script src="lib/jszip.min.js"></script>
 <script src="lib/xlsx.min.js"></script>
 <script src="lib/docx.js"></script>
-<script src="report.js?v=23"></script>
-<script src="app.js?v=23"></script>
+<script src="report.js?v=25"></script>
+<script src="app.js?v=25"></script>
 </body>
 </html>
