@@ -153,6 +153,33 @@ function compress(file, max = 1600, q = 0.82) {
   });
 }
 let captureTarget = null; // { testId, tagId, shot }
+/* ---- videos: stored whole (no compression), one list per test, shown under each tag ---- */
+function addVideo(testId, tagId) { captureTarget = { testId, tagId, shot: "" }; const i = $("#vid"); i.value = ""; i.click(); }
+async function onVideo(e) {
+  const f = e.target.files[0]; e.target.value = "";
+  if (!f || !captureTarget) return;
+  const t = TESTS.find((x) => x.id === captureTarget.testId); if (!t) return;
+  try {
+    const id = uid(); await dbPutPhoto(id, f);
+    const ext = /quicktime|\.mov$/i.test((f.type || "") + (f.name || "")) ? "mov" : (((f.name || "").split(".").pop() || "mp4").toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 4) || "mp4");
+    (t.videos ||= []).push({ id, tagId: captureTarget.tagId || "", ext, size: f.size, at: Date.now() });
+    await save(t); toast(`Video saved · ${(f.size / 1048576).toFixed(1)} MB`, 2400); renderTest(t.id, true);
+  } catch (err) { toast("Video error: " + err.message); }
+}
+async function openVideo(testId, vid) {
+  const t = TESTS.find((x) => x.id === testId); const v = (t?.videos || []).find((x) => x.id === vid); if (!v) return;
+  const b = await dbGetPhoto(vid);
+  if (!b) { toast("Video was cleared from this phone"); return; }
+  const u = URL.createObjectURL(b);
+  const bg = sheet(`<video src="${u}" controls playsinline style="width:100%;max-height:60vh;border-radius:12px;background:#000"></video>
+    <div class="row" style="margin-top:12px;gap:10px"><button class="btn ghost" id="v-del" style="flex:1;color:var(--fail)">Delete video</button></div>`);
+  const done = () => URL.revokeObjectURL(u);
+  new MutationObserver((_, ob) => { if (!document.body.contains(bg)) { done(); ob.disconnect(); } }).observe(document.body, { childList: true });
+  bg.querySelector("#v-del").onclick = async () => {
+    if (!confirm("Delete this video?")) return;
+    t.videos = t.videos.filter((x) => x.id !== vid); await dbDelPhoto(vid); await save(t); bg.remove(); renderTest(testId, true);
+  };
+}
 // mode: "cam" = camera straight away, "lib" = photo library (multi-select), "any" = iPhone asks Take Photo / Photo Library
 function capture(testId, tagId, mode, shot) {
   captureTarget = { testId, tagId, shot: shot || "" };
@@ -378,6 +405,7 @@ function renderEdit(id) {
   $("#del").onclick = async () => {
     if (!confirm("Delete this test and its photos from the phone?")) return;
     for (const p of t.photos) await dbDelPhoto(p.id);
+    for (const v of t.videos || []) await dbDelPhoto(v.id);
     await dbDelTest(t.id); TESTS = TESTS.filter((x) => x.id !== t.id);
     go({ name: "home" });
   };
@@ -436,6 +464,7 @@ async function renderTest(id, keepScroll) {
       ${checklist(g)}
       ${formRow(g)}
       <div class="thumbs">${await thumbs(g.id)}</div>
+      <div class="thumbs" style="margin-top:6px">${(t.videos || []).filter((v) => v.tagId === g.id).map((v, i) => `<button class="thumb" data-video="${v.id}" style="display:flex;align-items:center;justify-content:center;flex-direction:column;gap:2px"><span style="font-size:26px">🎬</span><span class="cap">Video ${i + 1} · ${(v.size / 1048576).toFixed(0)} MB</span></button>`).join("")}${t.photosPurged ? "" : `<button class="btn ghost" data-addvid="${g.id}" style="padding:10px 14px">🎥 Add video</button>`}</div>
     </div>`;
   }
   if (formN) h += `<div class="card"><b>Site test form (whole test)</b> <span class="chip Pass">${formN} page(s)</span>
@@ -465,6 +494,8 @@ async function renderTest(id, keepScroll) {
     if (sh) return capture(t.id, sh.dataset.tg, "any", sh.dataset.shot);
     const cam = e.target.closest("[data-cam]");
     if (cam) return capture(t.id, cam.dataset.cam, "any", cam.dataset.cam && cam.dataset.cam !== FORM ? nextShot(t, cam.dataset.cam) : "");
+    const vd = e.target.closest("[data-video]"); if (vd) return openVideo(t.id, vd.dataset.video);
+    const av = e.target.closest("[data-addvid]"); if (av) return addVideo(t.id, av.dataset.addvid);
     const ph = e.target.closest("[data-photo]");
     if (ph) return openPhoto(t.id, ph.dataset.photo);
     const sb = e.target.closest(".seg button");
@@ -699,7 +730,7 @@ async function doExport(all) {
   if (!list.length) return toast("Nothing new to export");
   toast("Building reports…", 1800);
   try {
-    const blob = await Report.buildExportZip(list, TESTS, S, getPhotoBuf);
+    const blob = await Report.buildExportZip(list, TESTS, S, getPhotoBuf, undefined, dbGetPhoto);
     const d = new Date();
     const name = `SiteTests_${today()}_${String(d.getHours()).padStart(2, "0")}${String(d.getMinutes()).padStart(2, "0")}.zip`;
     const file = new File([blob], name, { type: "application/zip" });
@@ -810,7 +841,7 @@ async function syncNow(manual, onlyId) {
     for (const t of list) {
       SYNC.msg = `${sent + 1}/${list.length}`; paintSync();
       const stamp = t.updatedAt || Date.now();
-      const blob = await Report.buildExportZip([t], TESTS, S, getPhotoBuf, getPhotoSmall);
+      const blob = await Report.buildExportZip([t], TESTS, S, getPhotoBuf, getPhotoSmall, dbGetPhoto);
       if (blob.size > 150 * 1048576) throw new Error(`"${t.system}" is too big (${(blob.size / 1048576).toFixed(0)} MB) — use manual export`);
       const name = `SiteTests_${t.date}_${String(t.sr || 0).padStart(2, "0")}_${t.id}_${stamp}_${Date.now()}.zip`;
       try {
@@ -967,13 +998,15 @@ async function purgeOld() {
     if (t.photosPurged || !t.exportedAt || (t.updatedAt || 0) > t.exportedAt) continue;
     if (Date.now() - t.exportedAt < limit) continue;
     for (const p of t.photos) { await dbDelPhoto(p.id); urls.delete(p.id); }
+    for (const v of t.videos || []) await dbDelPhoto(v.id);
+    t.videos = [];
     t.photosPurged = true; await dbPutTest(t);
   }
 }
 
 /* ---------------- Boot ---------------- */
 (async function boot() {
-  $("#cam").onchange = onFiles; $("#pick").onchange = onFiles; $("#any").onchange = onFiles;
+  $("#vid").onchange = onVideo; $("#cam").onchange = onFiles; $("#pick").onchange = onFiles; $("#any").onchange = onFiles;
   try {
     await openDB();
     S = { ...DEFAULTS, ...((await kvGet("settings")) || {}) };
