@@ -300,7 +300,7 @@
   }
 
   /* ---------------- Export ZIP ---------------- */
-  async function buildExportZip(toExport, allTests, settings, getPhoto, getPhotoForReport) {
+  async function buildExportZip(toExport, allTests, settings, getPhoto, getPhotoForReport, getBlob) {
     const reportPhoto = getPhotoForReport || getPhoto;
     const eng = settings.engineer || "";
     toExport = toExport.map((t) => ({ ...t, engineer: t.engineer || eng }));
@@ -313,12 +313,22 @@
         const data = await getPhoto(t.photos[i].id);
         if (data) zip.file(`${dir}/${names[i]}`, data);
       }
+      const vnames = [], vcount = {};
+      for (const v of t.videos || []) {
+        const tg0 = (t.tags || []).find((g) => g.id === v.tagId);
+        const base = safe(String(tg0 ? tg0.tag : "General").split(" ")[0]) + "_Video";
+        vcount[base] = (vcount[base] || 0) + 1;
+        const nm = `${base}_${pad(vcount[base])}.${v.ext || "mp4"}`;
+        const vd = await (getBlob || getPhoto)(v.id);
+        if (vd) { zip.file(`${dir}/${nm}`, vd); vnames.push({ file: nm, tag: tg0 ? tg0.tag : "General", sizeMB: Math.round((v.size || 0) / 1048576) }); }
+      }
       zip.file(`${dir}/Report.docx`, await buildDocx(t, settings, reportPhoto));
       const tg = {}; (t.tags || []).forEach((g) => (tg[g.id] = g.tag));
       const meta = {
         id: t.id, engineer: t.engineer || "", date: t.date, time: t.time, sr: t.sr, project: t.project, system: t.system, activity: t.activity,
         witness: t.witness || settings.engineer, withMe: t.withMe || "", location: t.location || "", remarks: t.remarks, status: testStatus(t), summary: summaryText(t),
         tags: (t.tags || []).map((g) => ({ tag: g.tag, zone: g.zone, bundle: g.bundle, status: tagStatus(t, g), remarks: tagRemark(t, g), missingPhotos: shotProgress(t, g).missing })),
+        videos: vnames,
         photos: (t.photos || []).map((p, i) => ({ file: names[i], tag: p.tagId === FORM ? "Site test form" : tg[p.tagId] || "General", shot: p.shot || "", status: STATUS[p.status], issue: p.issue || "", comment: p.comment || "" })),
       };
       zip.file(`${dir}/data.json`, JSON.stringify(meta, null, 2));
